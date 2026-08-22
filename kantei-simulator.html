@@ -124,6 +124,29 @@
   .chip[aria-pressed="true"] .mark::after{content:"✓"}
   .chip:focus-visible{outline:2px solid var(--gold-bright);outline-offset:2px}
 
+  /* AI采配 入力 */
+  .ai-input textarea{
+    width:100%;box-sizing:border-box;resize:vertical;min-height:84px;
+    background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:10px;
+    color:var(--paper);font-family:var(--gothic);font-size:13.5px;line-height:1.6;padding:12px 14px;
+  }
+  .ai-input textarea:focus-visible{outline:2px solid var(--gold-bright);outline-offset:1px}
+  .ai-judge-btn{
+    margin-top:10px;font-family:var(--mincho);font-weight:700;letter-spacing:.15em;
+    font-size:14px;color:var(--sumi);padding:11px 24px;border:none;border-radius:99px;
+    background:linear-gradient(180deg,var(--gold-bright),var(--gold));cursor:pointer;
+    box-shadow:0 3px 10px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.4);transition:transform .12s;
+  }
+  .ai-judge-btn:hover{transform:translateY(-1px)}
+  .ai-judge-btn:disabled{opacity:.55;cursor:default;transform:none}
+  .ai-status{margin-top:12px;font-size:12.5px;line-height:1.7;color:var(--paper-dim);min-height:1.2em}
+  .ai-status.ok{color:var(--paper)}
+  .ai-status.ok b{color:var(--gold-bright);font-family:var(--mincho)}
+  .ai-status.warn{color:#e8b0a4}
+  .ai-status code{background:rgba(0,0,0,.35);padding:1px 6px;border-radius:5px;font-size:12px}
+  .ai-status .ai-sum{color:var(--gold);font-style:normal}
+  .ai-status .ai-hint{color:var(--paper-dim);font-size:11.5px}
+
   /* result */
   .result{
     grid-column:1 / -1;
@@ -366,6 +389,13 @@
       <h2>A I 采 配</h2>
       <p class="note">5軸では拾えない良さを、理由つきで上乗せ(掛け算)。あてはまるものを選択。</p>
       <div class="chips" id="chips"></div>
+
+      <div class="ai-input">
+        <p class="note" style="margin:16px 0 6px">AIに采配を任せる場合は、発表内容を入力して判定ボタンを押してください。</p>
+        <textarea id="knowledgeText" rows="4" placeholder="このプロジェクトのAI活用ナレッジを説明（何をやった／使ったプロンプト・手順／つまずき／結果・効果 など）"></textarea>
+        <button type="button" id="aiJudgeBtn" class="ai-judge-btn">AIに采配させる</button>
+        <div class="ai-status" id="aiStatus"></div>
+      </div>
     </section>
 
     <!-- 結果 -->
@@ -527,6 +557,7 @@
   });
 
   const chipsEl=document.getElementById('chips');
+  const chipEls={};
   AI_MOVES.forEach(mv=>{
     const b=document.createElement('button');
     b.className='chip';b.type='button';b.setAttribute('aria-pressed','false');
@@ -537,7 +568,57 @@
       render(false);
     });
     chipsEl.appendChild(b);
+    chipEls[mv.key]=b;
   });
+  // state.moves の内容をチップUIに反映（AI判定の結果を反映するのに使う）
+  function syncChips(){
+    AI_MOVES.forEach(mv=>{
+      chipEls[mv.key].setAttribute('aria-pressed', state.moves.has(mv.key)?'true':'false');
+    });
+  }
+
+  // ---- AIに采配を判定させる（server.mjs 経由でClaude API）----
+  const aiJudgeBtn=document.getElementById('aiJudgeBtn');
+  const knowledgeText=document.getElementById('knowledgeText');
+  const aiStatus=document.getElementById('aiStatus');
+  if(aiJudgeBtn){
+    aiJudgeBtn.addEventListener('click', async ()=>{
+      const description=(knowledgeText.value||'').trim();
+      if(!description){ aiStatus.className='ai-status warn'; aiStatus.textContent='先にナレッジの説明を入力してください。'; return; }
+      aiJudgeBtn.disabled=true; aiStatus.className='ai-status'; aiStatus.textContent='AIが采配を判定中…';
+      try{
+        const res=await fetch('/api/saihai',{
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({description, scores:state.scores})
+        });
+        if(!res.ok){
+          let msg='HTTP '+res.status;
+          try{ const j=await res.json(); if(j&&j.error) msg=j.error; }catch(_){}
+          throw new Error(msg);
+        }
+        const data=await res.json();
+        state.moves=new Set();
+        (data.moves||[]).forEach(m=>{ if(m.apply && AI_MOVES.some(x=>x.key===m.key)) state.moves.add(m.key); });
+        syncChips();
+        render(false);
+        const applied=(data.moves||[]).filter(m=>m.apply);
+        const labelOf=k=>(AI_MOVES.find(x=>x.key===k)||{}).label||k;
+        aiStatus.className='ai-status ok';
+        aiStatus.innerHTML =
+          (applied.length? applied.map(m=>`✓ <b>${labelOf(m.key)}</b>：${m.reason||''}`).join('<br>')
+                         : '当てはまる采配なし（基礎額と個性のみ）。')
+          + (data.summary?`<br><span class="ai-sum">総評：${data.summary}</span>`:'')
+          + '<br><span class="ai-hint">※チップは手動で微調整できます。</span>';
+      }catch(e){
+        aiStatus.className='ai-status warn';
+        if(e instanceof TypeError){ // fetch自体が失敗＝サーバー未起動 or file://
+          aiStatus.innerHTML='サーバーに接続できませんでした。<br><code>node server.mjs</code> を起動し、<b>http://localhost:5173</b> で開いてください（file:// で直接開くとAI判定は使えません）。手動トグルは引き続き使えます。';
+        }else{
+          aiStatus.innerHTML='エラー: '+((e&&e.message)||e)+'<br>手動トグルは引き続き使えます。';
+        }
+      }finally{ aiJudgeBtn.disabled=false; }
+    });
+  }
 
   const slotMount=document.getElementById('slotMount');
   const breakdownEl=document.getElementById('breakdown');

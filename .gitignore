@@ -1,2 +1,10 @@
 .DS_Store
 *.log
+
+# 秘密情報（APIキー）は絶対にコミットしない
+.env
+.env.*
+!.env.example
+
+# 依存パッケージ
+node_modules/

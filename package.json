@@ -1,0 +1,13 @@
+{
+  "name": "how-we-use-ai-kantei",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "AIナレッジ鑑定ツール（ローカルサーバー：AI采配をClaudeで自動判定）",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "latest"
+  }
+}
