@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>鑑定額シミュレーター</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@500;700;800&family=Zen+Kaku+Gothic+New:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --sumi:#161311;        /* 漆黒 */
+    --sumi-2:#211c18;
+    --baize:#0f4032;       /* 緑の毛氈 */
+    --baize-deep:#0a2c23;
+    --gold:#d6b25a;        /* 金 */
+    --gold-bright:#f0d488;
+    --seal:#b23a2c;        /* 朱 */
+    --paper:#f3ecdc;       /* 生成 */
+    --paper-dim:#d9cfb8;
+    --ink:#2a2620;
+    --line:rgba(214,178,90,.28);
+    --mincho:"Shippori Mincho B1", serif;
+    --gothic:"Zen Kaku Gothic New", sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{
+    font-family:var(--gothic);
+    color:var(--paper);
+    background:
+      radial-gradient(120% 80% at 50% -10%, #1d3a31 0%, transparent 55%),
+      linear-gradient(180deg, var(--sumi) 0%, var(--baize-deep) 100%);
+    min-height:100vh;
+    -webkit-font-smoothing:antialiased;
+    line-height:1.6;
+  }
+  .wrap{max-width:1120px;margin:0 auto;padding:clamp(20px,4vw,44px)}
+
+  /* header */
+  header{text-align:center;margin-bottom:clamp(20px,3vw,34px)}
+  .eyebrow{
+    font-family:var(--mincho);
+    letter-spacing:.5em;
+    font-size:12px;
+    color:var(--gold);
+    padding-left:.5em;
+    margin:0 0 10px;
+  }
+  h1{
+    font-family:var(--mincho);
+    font-weight:800;
+    font-size:clamp(28px,5vw,46px);
+    margin:0;
+    letter-spacing:.06em;
+    color:var(--paper);
+    text-shadow:0 1px 0 rgba(0,0,0,.4);
+  }
+  .sub{color:var(--paper-dim);font-size:13px;margin-top:12px;max-width:560px;margin-left:auto;margin-right:auto}
+
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:clamp(16px,2.4vw,28px);align-items:start}
+  @media (max-width:860px){.grid{grid-template-columns:1fr}}
+
+  .panel{
+    background:linear-gradient(180deg, rgba(243,236,220,.04), rgba(243,236,220,.02));
+    border:1px solid var(--line);
+    border-radius:14px;
+    padding:clamp(18px,2.4vw,26px);
+    backdrop-filter:blur(2px);
+  }
+  .panel h2{
+    font-family:var(--mincho);
+    font-size:15px;letter-spacing:.14em;
+    margin:0 0 4px;color:var(--gold);font-weight:700;
+  }
+  .panel .note{font-size:12px;color:var(--paper-dim);margin:0 0 20px}
+
+  /* sliders */
+  .axis{margin-bottom:20px}
+  .axis:last-child{margin-bottom:0}
+  .axis-top{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+  .axis-name{font-weight:700;font-size:15px}
+  .axis-name .en{font-weight:400;font-size:11px;color:var(--paper-dim);margin-left:6px;letter-spacing:.05em}
+  .axis-val{
+    font-family:var(--mincho);font-weight:700;font-size:22px;color:var(--gold-bright);
+    min-width:1.4em;text-align:right;font-variant-numeric:tabular-nums;
+  }
+  .axis input[type=range]{
+    -webkit-appearance:none;appearance:none;width:100%;height:4px;border-radius:99px;
+    background:linear-gradient(90deg,var(--gold) var(--pct,50%),rgba(243,236,220,.15) var(--pct,50%));
+    outline:none;margin:12px 0 8px;cursor:pointer;
+  }
+  .axis input[type=range]::-webkit-slider-thumb{
+    -webkit-appearance:none;appearance:none;width:20px;height:20px;border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, var(--gold-bright), var(--gold) 60%, #9c7d34);
+    border:2px solid var(--sumi);box-shadow:0 2px 6px rgba(0,0,0,.5);cursor:grab;
+  }
+  .axis input[type=range]::-webkit-slider-thumb:active{cursor:grabbing;transform:scale(1.08)}
+  .axis input[type=range]::-moz-range-thumb{
+    width:20px;height:20px;border-radius:50%;border:2px solid var(--sumi);
+    background:radial-gradient(circle at 35% 30%, var(--gold-bright), var(--gold) 60%, #9c7d34);
+    box-shadow:0 2px 6px rgba(0,0,0,.5);cursor:grab;
+  }
+  .axis input[type=range]:focus-visible{box-shadow:0 0 0 3px rgba(240,212,136,.4)}
+  .hint{display:flex;justify-content:space-between;font-size:11px;color:var(--paper-dim)}
+
+  /* AI采配 chips */
+  .chips{display:flex;flex-direction:column;gap:10px}
+  .chip{
+    display:flex;align-items:center;gap:12px;width:100%;text-align:left;
+    background:rgba(243,236,220,.03);border:1px solid var(--line);
+    color:var(--paper);border-radius:10px;padding:12px 14px;cursor:pointer;
+    font-family:var(--gothic);font-size:13.5px;transition:all .18s ease;
+  }
+  .chip:hover{background:rgba(243,236,220,.07)}
+  .chip .mark{
+    flex:none;width:20px;height:20px;border-radius:5px;border:1.5px solid var(--gold);
+    display:grid;place-items:center;font-size:13px;color:var(--sumi);transition:all .18s;
+  }
+  .chip .body{flex:1}
+  .chip .mult{font-family:var(--mincho);color:var(--gold);font-size:13px;font-weight:700;white-space:nowrap}
+  .chip[aria-pressed="true"]{border-color:var(--gold);background:rgba(214,178,90,.10)}
+  .chip[aria-pressed="true"] .mark{background:var(--gold);border-color:var(--gold)}
+  .chip[aria-pressed="true"] .mark::after{content:"✓"}
+  .chip:focus-visible{outline:2px solid var(--gold-bright);outline-offset:2px}
+
+  /* result */
+  .result{
+    grid-column:1 / -1;
+    background:
+      radial-gradient(120% 130% at 50% 0%, rgba(214,178,90,.10), transparent 60%),
+      linear-gradient(180deg, var(--baize) 0%, var(--baize-deep) 100%);
+    border:1px solid rgba(214,178,90,.4);
+    border-radius:16px;
+    padding:clamp(26px,4vw,44px);
+    text-align:center;position:relative;overflow:hidden;
+  }
+  .result::before{
+    content:"";position:absolute;inset:10px;border:1px solid rgba(214,178,90,.22);border-radius:10px;pointer-events:none;
+  }
+  .result-label{font-family:var(--mincho);letter-spacing:.5em;font-size:12px;color:var(--gold);padding-left:.5em;margin:0 0 6px}
+  .amount{
+    font-family:var(--mincho);font-weight:800;
+    font-size:clamp(44px,10vw,92px);line-height:1.05;
+    color:var(--gold-bright);
+    text-shadow:0 2px 0 rgba(0,0,0,.35),0 0 40px rgba(214,178,90,.25);
+    font-variant-numeric:tabular-nums;letter-spacing:.01em;
+    transition:transform .3s;
+  }
+  .amount .yen{font-size:.5em;margin-left:.1em}
+  .amount.pop{transform:scale(1.04)}
+  .amount.reveal-climax{animation:climaxPulse .7s ease}
+  @keyframes climaxPulse{
+    0%{transform:scale(1);text-shadow:0 2px 0 rgba(0,0,0,.35),0 0 40px rgba(214,178,90,.25)}
+    40%{transform:scale(1.12);text-shadow:0 2px 0 rgba(0,0,0,.35),0 0 90px rgba(240,212,136,.9),0 0 30px rgba(240,212,136,.7)}
+    100%{transform:scale(1);text-shadow:0 2px 0 rgba(0,0,0,.35),0 0 40px rgba(214,178,90,.25)}
+  }
+
+  /* ---- 鑑定団リビール盤 ---- */
+  .board{
+    display:flex;justify-content:center;align-items:flex-end;gap:clamp(3px,.8vw,7px);
+    flex-wrap:nowrap;margin:10px auto 2px;max-width:100%;overflow-x:auto;
+    padding:6px 2px 4px;scrollbar-width:none;
+  }
+  .board::-webkit-scrollbar{display:none}
+  .board:empty{display:none}
+  .cell{
+    flex:none;display:flex;flex-direction:column;align-items:center;gap:5px;
+  }
+  .cell .digit{
+    position:relative;overflow:hidden;
+    width:var(--cellw,clamp(34px,7vw,64px));height:var(--cellh,clamp(50px,10vw,92px));
+    background:linear-gradient(180deg,rgba(0,0,0,.32),rgba(0,0,0,.14));
+    border:1px solid rgba(214,178,90,.18);border-radius:9px;
+    box-shadow:inset 0 2px 8px rgba(0,0,0,.5);
+    transition:box-shadow .3s, border-color .3s, transform .18s;
+  }
+  /* スロットの窓っぽい上下フェード */
+  .cell .digit::before,.cell .digit::after{
+    content:"";position:absolute;left:0;right:0;height:34%;z-index:2;pointer-events:none;
+  }
+  .cell .digit::before{top:0;background:linear-gradient(180deg,rgba(0,0,0,.6),transparent)}
+  .cell .digit::after{bottom:0;background:linear-gradient(0deg,rgba(0,0,0,.6),transparent)}
+  .cell .reel{display:flex;flex-direction:column;will-change:transform}
+  .cell .reel span{
+    height:var(--cellh,clamp(50px,10vw,92px));display:grid;place-items:center;
+    font-family:var(--mincho);font-weight:800;font-variant-numeric:tabular-nums;
+    font-size:var(--fs,clamp(30px,6.5vw,64px));line-height:1;
+    color:rgba(243,236,220,.5);
+  }
+  .cell.on .digit{
+    border-color:rgba(240,212,136,.75);
+    box-shadow:inset 0 2px 8px rgba(0,0,0,.5),0 0 26px rgba(240,212,136,.5);
+  }
+  .cell.on .reel span{color:var(--gold-bright);text-shadow:0 0 18px rgba(240,212,136,.7)}
+  .cell.lockpop .digit{transform:translateY(-3px) scale(1.05)}
+  .cell .place{
+    font-family:var(--mincho);font-size:clamp(9px,1.6vw,12px);letter-spacing:.05em;
+    color:var(--paper-dim);transition:color .25s;
+  }
+  .cell.on .place{color:var(--gold)}
+  @keyframes readingPop{
+    0%{opacity:0;transform:translateY(10px) scale(.9)}
+    30%{opacity:1;transform:translateY(0) scale(1.08)}
+    100%{opacity:.85;transform:translateY(0) scale(1)}
+  }
+  .breakdown{
+    display:flex;justify-content:center;flex-wrap:wrap;gap:10px 8px;margin:22px 0 4px;
+    font-size:13px;color:var(--paper);
+  }
+  .bd{background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:99px;padding:7px 14px}
+  .bd b{font-family:var(--mincho);color:var(--gold-bright);font-weight:700}
+  .bd .op{color:var(--gold);margin:0 6px;font-family:var(--mincho)}
+
+  .kantei-btn{
+    margin-top:24px;font-family:var(--mincho);font-weight:700;letter-spacing:.3em;
+    font-size:16px;color:var(--sumi);padding:14px 40px 14px 43px;border:none;border-radius:99px;
+    background:linear-gradient(180deg,var(--gold-bright),var(--gold));cursor:pointer;
+    box-shadow:0 4px 14px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.4);transition:transform .12s;
+  }
+  .kantei-btn:hover{transform:translateY(-1px)}
+  .kantei-btn:active{transform:translateY(1px)}
+  .kantei-btn:focus-visible{outline:2px solid var(--paper);outline-offset:3px}
+
+  /* AI comments */
+  .ai-comments{margin-top:24px;text-align:left;max-width:560px;margin-left:auto;margin-right:auto}
+  .ai-title{font-family:var(--mincho);font-size:13px;letter-spacing:.14em;color:var(--gold);margin:0 0 10px;display:flex;align-items:center;gap:8px}
+  .ai-title .dot{width:6px;height:6px;border-radius:50%;background:var(--seal);box-shadow:0 0 8px var(--seal)}
+  .ai-line{
+    display:flex;justify-content:space-between;gap:14px;align-items:baseline;
+    padding:9px 0;border-bottom:1px dashed rgba(214,178,90,.2);font-size:13px;
+  }
+  .ai-line:last-child{border-bottom:none}
+  .ai-line .why{color:var(--paper)}
+  .ai-line .plus{font-family:var(--mincho);color:var(--gold-bright);font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .ai-empty{font-size:12.5px;color:var(--paper-dim);font-style:normal}
+
+  footer{margin-top:28px;text-align:center;font-size:11.5px;color:var(--paper-dim);line-height:1.8}
+  footer .seal{
+    display:inline-grid;place-items:center;width:34px;height:34px;margin-bottom:8px;
+    border:1.5px solid var(--seal);border-radius:6px;color:var(--seal);
+    font-family:var(--mincho);font-weight:700;font-size:15px;transform:rotate(-4deg);
+  }
+
+  /* ===== 発表ステージ ===== */
+  .stage{position:fixed;inset:0;z-index:100;display:none;background:#0a0a0a;color:var(--paper)}
+  .stage.open{display:block;animation:stageIn .45s ease}
+  @keyframes stageIn{from{opacity:0}to{opacity:1}}
+  .stage-close{
+    position:absolute;top:14px;right:16px;z-index:8;width:46px;height:46px;border-radius:50%;
+    border:1px solid rgba(255,255,255,.4);background:rgba(0,0,0,.42);color:#fff;font-size:26px;line-height:1;cursor:pointer;
+  }
+  .stage-close:hover{background:rgba(0,0,0,.7)}
+  /* 背景画像を実寸比でレターボックス配置し、その上に要素を%で固定 */
+  .stage-bg{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
+  .frame-img{
+    position:relative;aspect-ratio:3419 / 2127;
+    width:min(100vw, calc(100vh * 3419 / 2127));
+    background:#0a0a0a url("背景.png") center/cover no-repeat;
+  }
+  .stage-label{
+    position:absolute;top:5%;left:0;right:0;margin:0;text-align:center;
+    font-family:var(--mincho);letter-spacing:.6em;padding-left:.6em;
+    font-size:clamp(12px,1.9vw,24px);color:var(--gold-bright);text-shadow:0 2px 12px rgba(0,0,0,.9);
+  }
+  /* 背景パネル（LED表示部）の位置にぴったり重ねる */
+  /* パネル(LED表示部)の位置・大きさ：背景画像に対する％で指定 */
+  .slot-mount{
+    position:absolute;left:30%;width:40%;top:51.6%;height:16%;
+    container-type:size;                 /* 内側で cqw/cqh を使えるようにする */
+    display:flex;align-items:center;justify-content:center;
+  }
+  /* 桁数(--count)から自動でフォントサイズを算出。フォント読込に依存せず必ず収まる。
+     ・横基準: 幅の約90%を (桁数+¥) で割る  ・縦基準: 高さの80%  の小さい方 */
+  .slot-inner{
+    display:flex;align-items:center;justify-content:center;gap:0;
+    --fs: min( calc(90cqw / (0.86 * var(--count,8) + 0.72)), 74cqh );
+  }
+  .slot-inner>*{flex:none}
+  /* セル幅は字送り(≒0.65em)より十分広く取り、両端が絶対に切れないようにする */
+  .stage .cell{ --cellw:calc(var(--fs) * 0.86); --cellh:calc(var(--fs) * 1.02); }
+  .slot-mount.climax{animation:mountPulse .75s ease}
+  @keyframes mountPulse{0%{filter:none}42%{filter:drop-shadow(0 0 26px rgba(255,196,64,.9))}100%{filter:none}}
+  .yen-mark{
+    font-family:var(--mincho);font-weight:800;line-height:1;color:#3a2a0c;
+    font-size:var(--fs,40px);
+  }
+  /* パネル上の桁：オレンジLEDに濃色の数字（本家の見え方） */
+  .stage .board{margin:0;gap:0}   /* ％gapは測定を狂わせるため使わない（桁間は--cellwの余白で確保） */
+  /* 縦方向だけクリップ（リールを隠す）。横は clip-path で開放し、字形が絶対に切れないようにする */
+  .stage .cell .digit{background:none;border:none;box-shadow:none;overflow:visible;clip-path:inset(0 -60% 0 -60%)}
+  .stage .cell .digit::before,.stage .cell .digit::after{display:none}
+  .stage .cell .place{display:none}
+  .stage .cell .reel span{color:#4a3712;text-shadow:0 1px 0 rgba(255,255,255,.35)}
+  .stage .cell.on .reel span{color:#241a05;text-shadow:0 0 8px rgba(0,0,0,.25)}
+  .stage .cell.lockpop .digit{transform:translateY(-2px) scale(1.04)}
+  /* 読み仮名テロップ（パネルの少し上） */
+  .reading{
+    position:absolute;left:0;right:0;top:40%;margin:0;text-align:center;
+    font-family:var(--mincho);font-weight:700;letter-spacing:.35em;padding-left:.35em;
+    font-size:clamp(20px,3.4vw,46px);color:var(--gold-bright);text-shadow:0 2px 16px rgba(0,0,0,.95);
+    opacity:0;
+  }
+  .reading.show{animation:readingPop .42s ease}
+
+  /* 審査員 */
+  .judges{
+    position:absolute;left:0;right:0;bottom:0;z-index:5;
+    display:flex;justify-content:center;align-items:flex-end;
+    gap:clamp(6px,2vw,22px);padding:0 12px clamp(8px,1.6vh,18px);flex-wrap:nowrap;
+  }
+  .judge{
+    border:none;background:none;padding:0;cursor:pointer;width:clamp(76px,13vw,138px);
+    display:flex;flex-direction:column;align-items:center;gap:6px;transition:transform .18s;
+  }
+  .judge:hover{transform:translateY(-6px)}
+  .judge .frame{
+    width:100%;aspect-ratio:1/1;border-radius:14px;overflow:hidden;
+    border:2px solid var(--gold);background:rgba(0,0,0,.35);
+    box-shadow:0 8px 22px rgba(0,0,0,.5);transition:box-shadow .2s,border-color .2s;
+  }
+  .judge .frame img{width:100%;height:100%;object-fit:cover;object-position:center top;display:block}
+  .judge.active .frame,.judge:hover .frame{border-color:var(--gold-bright);box-shadow:0 0 28px rgba(240,212,136,.6)}
+  .judge .jname{font-family:var(--mincho);font-weight:700;font-size:clamp(11px,1.6vw,14px);color:var(--paper);text-shadow:0 1px 4px rgba(0,0,0,.8)}
+  .judge .jrole{font-size:10px;color:var(--gold-bright);letter-spacing:.06em;font-family:var(--gothic);font-weight:400}
+
+  /* 吹き出し */
+  .bubble{
+    position:absolute;left:50%;transform:translateX(-50%) translateY(10px);
+    bottom:clamp(150px,26vh,270px);z-index:6;width:min(560px,88vw);
+    opacity:0;pointer-events:none;transition:opacity .22s,transform .22s;
+  }
+  .bubble.show{opacity:1;transform:translateX(-50%) translateY(0);pointer-events:auto}
+  .bubble-card{
+    background:var(--paper);color:var(--ink);border-radius:14px;padding:15px 18px;
+    box-shadow:0 16px 44px rgba(0,0,0,.55);border:2px solid var(--gold);
+  }
+  .bubble-name{font-family:var(--mincho);font-weight:700;color:var(--seal);font-size:14px;margin-bottom:6px}
+  .bubble-text{margin:0;font-size:15px;line-height:1.7}
+  .bubble-tail{
+    position:absolute;left:50%;transform:translateX(-50%);bottom:-13px;width:0;height:0;
+    border-left:12px solid transparent;border-right:12px solid transparent;border-top:14px solid var(--paper);
+    filter:drop-shadow(0 6px 4px rgba(0,0,0,.3));
+  }
+  @media (max-width:600px){ .judge .jrole{display:none} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <p class="eyebrow">A I ナ レ ッ ジ 鑑 定</p>
+    <h1>鑑定額シミュレーター</h1>
+    <p class="sub">5つの軸で、持ち寄ったAI活用ナレッジを鑑定します。表に出るのは金額だけ。カーブの手触りを確かめる試作機です。</p>
+  </header>
+
+  <div class="grid">
+    <!-- 5軸 -->
+    <section class="panel">
+      <h2>5 軸 の 目 利 き</h2>
+      <p class="note">各軸を 0〜10 で。裏側で面積が基礎額になります。</p>
+      <div id="axes"></div>
+    </section>
+
+    <!-- AI采配 -->
+    <section class="panel">
+      <h2>A I 采 配</h2>
+      <p class="note">5軸では拾えない良さを、理由つきで上乗せ(掛け算)。あてはまるものを選択。</p>
+      <div class="chips" id="chips"></div>
+    </section>
+
+    <!-- 結果 -->
+    <section class="result">
+      <p class="result-label">今 回 の 鑑 定 額</p>
+
+      <div class="amount" id="preview">—</div>
+
+      <div class="breakdown" id="breakdown"></div>
+
+      <button class="kantei-btn" id="presentBtn">鑑 定 結 果 を 発 表 す る</button>
+
+      <div class="ai-comments">
+        <p class="ai-title"><span class="dot"></span>AI鑑定士のひとこと</p>
+        <div id="aiComments"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ===== 発表ステージ ===== -->
+  <div class="stage" id="stage" aria-hidden="true">
+    <button class="stage-close" id="stageClose" aria-label="閉じる">×</button>
+    <div class="stage-bg">
+      <div class="frame-img">
+        <p class="stage-label">今 回 の 鑑 定 額</p>
+        <div class="reading" id="reading" aria-hidden="true"></div>
+        <div class="slot-mount" id="slotMount">
+          <div class="slot-inner">
+            <span class="yen-mark">¥</span>
+            <div class="board" id="board" aria-hidden="true"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="judges" id="judges"></div>
+    <div class="bubble" id="bubble" aria-hidden="true">
+      <div class="bubble-card">
+        <div class="bubble-name" id="bubbleName"></div>
+        <p class="bubble-text" id="bubbleText"></p>
+      </div>
+      <span class="bubble-tail"></span>
+    </div>
+  </div>
+
+  <footer>
+    <div class="seal">鑑</div>
+    <div>基礎額（5軸の面積）× 個性ボーナス × AI采配 ＝ 鑑定額<br>数万円 〜 数億円。億は、実力・個性・AI采配が揃って初めて届きます。</div>
+  </footer>
+</div>
+
+<script>
+  // ---- 5軸定義 ----
+  const AXES = [
+    {key:'use',   name:'使えるね度',        en:'実用性',   lo:'縁がなさそう', hi:'月曜からマネしたい'},
+    {key:'novel', name:'その手があったか度', en:'意外性',   lo:'まあ知ってた', hi:'思いつかなかった'},
+    {key:'open',  name:'手の内度',          en:'公開',     lo:'結果だけ',     hi:'手順まで全部'},
+    {key:'trans', name:'よそでも使える度',   en:'汎用性',   lo:'ここ特有',     hi:'全社で使えそう'},
+    {key:'craft', name:'ひと工夫度',        en:'工夫',     lo:'素直に使った', hi:'沼るほど作り込み'},
+  ];
+
+  // ---- AI采配（理由つき倍率）----
+  const AI_MOVES = [
+    {key:'m1', label:'部門を超えて使える汎用性がある',        mult:1.6},
+    {key:'m2', label:'再現手順が明快で、誰でも真似できる',     mult:1.4},
+    {key:'m3', label:'既存のやり方を根本から変えている',       mult:1.8},
+    {key:'m4', label:'AIならではの新しい協業のかたち',        mult:1.5},
+    {key:'m5', label:'リアルな試作にまで踏み込んでいる',       mult:1.4},
+  ];
+
+  const state = {
+    scores:{use:6,novel:5,open:6,trans:5,craft:6},
+    moves:new Set(),
+  };
+
+  // ---- 金額ロジック ----
+  const MIN_BASE = 30000;      // 全軸最低なら 3万
+  const BASE_RANGE = 1000;     // 全軸満点で 3万×1000 = 3000万
+  const SIN72 = Math.sin(72*Math.PI/180);
+  const A_MAX = 0.5 * SIN72 * 500; // 5軸すべて10のときの面積
+
+  function baseAmount(s){
+    const v=[s.use,s.novel,s.open,s.trans,s.craft];
+    let pair=0;
+    for(let i=0;i<5;i++){ pair += v[i]*v[(i+1)%5]; }
+    const area = 0.5 * SIN72 * pair;
+    const a = A_MAX ? area/A_MAX : 0;              // 0..1
+    return MIN_BASE * Math.pow(BASE_RANGE, a);
+  }
+  function koseiMult(s){
+    const v=[s.use,s.novel,s.open,s.trans,s.craft];
+    const mean=v.reduce((x,y)=>x+y,0)/5;
+    const max=Math.max(...v);
+    const gap=max-mean;
+    const k = 1 + (max/10)*(gap/10)*1.5;
+    return Math.min(2.0, k);
+  }
+  function aiMult(moves){
+    let m=1;
+    AI_MOVES.forEach(mv=>{ if(moves.has(mv.key)) m*=mv.mult; });
+    return m;
+  }
+
+  // 有効数字3桁くらいに丸める
+  function roundNice(y){
+    if(y<=0) return 0;
+    const digits=Math.floor(Math.log10(y));
+    const f=Math.pow(10, Math.max(0,digits-2));
+    return Math.round(y/f)*f;
+  }
+  // 円 → 「1億2,300万円」表記
+  function fmtYen(y){
+    y=roundNice(y);
+    const oku=Math.floor(y/1e8);
+    const man=Math.floor((y%1e8)/1e4);
+    const en=Math.floor(y%1e4);
+    let out='';
+    if(oku>0) out+=oku+'億';
+    if(man>0) out+=(oku>0?String(man).padStart(4,'0').replace(/^0+/,'')+'万':man.toLocaleString()+'万');
+    if(oku===0 && man===0) out+=en.toLocaleString();
+    else if(en>0 && oku===0 && man<1) out+=en.toLocaleString();
+    if(out==='') out='0';
+    return out;
+  }
+  // 倍率表示
+  const fmtX = x => '×'+ (Math.round(x*100)/100).toFixed(2).replace(/0$/,'').replace(/\.$/,'');
+
+  // ---- 計算まとめ ----
+  function compute(){
+    const base=baseAmount(state.scores);
+    const kosei=koseiMult(state.scores);
+    const ai=aiMult(state.moves);
+    const total=base*kosei*ai;
+    return {base,kosei,ai,total};
+  }
+
+  // ---- 描画 ----
+  const axesEl=document.getElementById('axes');
+  AXES.forEach(ax=>{
+    const wrap=document.createElement('div');
+    wrap.className='axis';
+    wrap.innerHTML=`
+      <div class="axis-top">
+        <div class="axis-name">${ax.name}<span class="en">${ax.en}</span></div>
+        <div class="axis-val" id="val-${ax.key}">${state.scores[ax.key]}</div>
+      </div>
+      <input type="range" min="0" max="10" step="1" value="${state.scores[ax.key]}"
+             id="rng-${ax.key}" aria-label="${ax.name}">
+      <div class="hint"><span>${ax.lo}</span><span>${ax.hi}</span></div>`;
+    axesEl.appendChild(wrap);
+    const rng=wrap.querySelector('input');
+    const setPct=()=>rng.style.setProperty('--pct',(rng.value/10*100)+'%');
+    setPct();
+    rng.addEventListener('input',()=>{
+      state.scores[ax.key]=+rng.value;
+      document.getElementById('val-'+ax.key).textContent=rng.value;
+      setPct();
+      render(false);
+    });
+  });
+
+  const chipsEl=document.getElementById('chips');
+  AI_MOVES.forEach(mv=>{
+    const b=document.createElement('button');
+    b.className='chip';b.type='button';b.setAttribute('aria-pressed','false');
+    b.innerHTML=`<span class="mark"></span><span class="body">${mv.label}</span><span class="mult">${fmtX(mv.mult)}</span>`;
+    b.addEventListener('click',()=>{
+      if(state.moves.has(mv.key)){state.moves.delete(mv.key);b.setAttribute('aria-pressed','false');}
+      else{state.moves.add(mv.key);b.setAttribute('aria-pressed','true');}
+      render(false);
+    });
+    chipsEl.appendChild(b);
+  });
+
+  const slotMount=document.getElementById('slotMount');
+  const breakdownEl=document.getElementById('breakdown');
+  const aiCommentsEl=document.getElementById('aiComments');
+
+  function renderBreakdown(r){
+    breakdownEl.innerHTML=
+      `<span class="bd">基礎 <b>${fmtYen(r.base)}円</b></span>`+
+      `<span class="bd">個性 <b>${fmtX(r.kosei)}</b></span>`+
+      `<span class="bd">AI采配 <b>${fmtX(r.ai)}</b></span>`;
+  }
+  function renderAIComments(r){
+    const chosen=AI_MOVES.filter(mv=>state.moves.has(mv.key));
+    if(chosen.length===0){
+      aiCommentsEl.innerHTML=`<div class="ai-empty">加点なし。基礎額と個性ボーナスのみで鑑定しています。</div>`;
+      return;
+    }
+    // 各理由が寄与した「加算分」を、掛け算の差分として按分表示
+    let running=r.base*r.kosei;
+    aiCommentsEl.innerHTML=chosen.map(mv=>{
+      const before=running;
+      running=running*mv.mult;
+      const add=running-before;
+      return `<div class="ai-line"><span class="why">${mv.label}</span><span class="plus">＋${fmtYen(add)}円</span></div>`;
+    }).join('');
+  }
+
+  // ---- 鑑定団リビール（スロット式）----
+  // 一の位から順に、リールを回して止める。止まった瞬間にその位の音声を鳴らす。
+  const PLACES=[
+    {v:1,   place:'一',   read:'いち'},
+    {v:1e1, place:'十',   read:'じゅう'},
+    {v:1e2, place:'百',   read:'ひゃく'},
+    {v:1e3, place:'千',   read:'せん'},
+    {v:1e4, place:'万',   read:'まん'},
+    {v:1e5, place:'十万', read:'じゅうまん'},
+    {v:1e6, place:'百万', read:'ひゃくまん'},
+    {v:1e7, place:'千万', read:'いっせんまん'},
+    {v:1e8, place:'億',   read:'おく'},
+    {v:1e9, place:'十億', read:'じゅうおく'},
+  ];
+
+  // ---- 音声 ----
+  const A = src => { const a=new Audio(encodeURI(src)); a.preload='auto'; return a; };
+  const VOICE = {                     // 位の値 → 読み上げ音声
+    1:A('1.m4a'), 10:A('10.m4a'), 100:A('100.m4a'), 1000:A('1000.m4a'),
+    10000:A('10000.m4a'), 100000:A('100000.m4a'), 1000000:A('1000000.m4a'),
+    10000000:A('10000000.m4a'), 100000000:A('100000000.m4a'),
+    1000000000:A('100000000.m4a')     // 十億は「億」音声で代用
+  };
+  const seDrum  = A('ドラムロール.m4a');
+  const seCheer = A('歓声.m4a');
+  seDrum.loop=true;
+  function playFromStart(a){ try{ a.currentTime=0; a.play(); }catch(e){} }
+  function stopAudio(a){ try{ a.pause(); a.currentTime=0; }catch(e){} }
+  function stopAllAudio(){ stopAudio(seDrum); stopAudio(seCheer); Object.values(VOICE).forEach(stopAudio); }
+
+  const readingEl=document.getElementById('reading');
+  const boardEl=document.getElementById('board');
+  const previewEl=document.getElementById('preview');
+  const stageEl=document.getElementById('stage');
+  const presentBtn=document.getElementById('presentBtn');
+
+  // 最上位の非0桁のインデックス（最低でも「一」まで）
+  function topIndex(total){
+    let top=0;
+    for(let i=PLACES.length-1;i>=0;i--){
+      if(Math.floor(total/PLACES[i].v)%10>0){ top=i; break; }
+    }
+    return top;
+  }
+
+  // ---- リール（スロット）エンジン ----
+  const COPIES=3;                       // 0-9 を3周ぶん並べる
+  let cells=[];                         // index=位。右端が i=0（一の位）
+  let spinRAF=null, lastTs=null, isRevealing=false;
+
+  function buildReels(total,top){
+    boardEl.innerHTML='';
+    cells=[];
+    for(let i=top;i>=0;i--){            // 左から：top → 一
+      const target=Math.floor(total/PLACES[i].v)%10;
+      const cell=document.createElement('div');
+      cell.className='cell';
+      const reel=document.createElement('div');
+      reel.className='reel';
+      let html='';
+      for(let c=0;c<COPIES;c++) for(let d=0;d<10;d++) html+=`<span>${d}</span>`;
+      reel.innerHTML=html;
+      const digit=document.createElement('div');
+      digit.className='digit'; digit.appendChild(reel);
+      const place=document.createElement('div');
+      place.className='place'; place.textContent=PLACES[i].place;
+      cell.appendChild(digit); cell.appendChild(place);
+      boardEl.appendChild(cell);
+      cells[i]={cell,reel,target,H:0,offset:0,speed:0,phase:'spin',
+                lockStart:0,lockDur:560,lockFrom:0,lockTo:0};
+    }
+    slotMount.style.setProperty('--count', top+1);   // CSS側フォールバック用
+    // 実際に描画された行幅を測ってパネル内に収める（ブラウザ差・フォント差に依存しない）
+    fitMoney();
+    // 実寸のセル高さを取得して初期化
+    cells.forEach(c=>{
+      if(!c) return;
+      c.H=c.reel.querySelector('span').getBoundingClientRect().height || 70;
+      c.speed=c.H*0.013;               // px/ms（≒13桁/秒）
+      c.offset=Math.random()*10*c.H;   // 初期位置をばらけさせる
+    });
+  }
+
+  // 実測ベースのフィット：¥の左端〜最終桁の右端の“実際の描画範囲”がパネル幅の SAFE 以内に収まるまで縮小
+  const slotInner=document.querySelector('.slot-inner');
+  const yenEl=document.querySelector('.yen-mark');
+  function contentExtent(){              // ボックス崩れに惑わされず実際の左端〜右端を測る
+    const yr=yenEl.getBoundingClientRect();
+    const cs=boardEl.querySelectorAll('.cell');
+    if(!cs.length) return yr.width;
+    const last=cs[cs.length-1].getBoundingClientRect();
+    return last.right - yr.left;
+  }
+  function fitMoney(){
+    const m=slotMount.getBoundingClientRect();
+    if(!m.width||!m.height) return;      // 非表示ならCSSフォールバックに任せる
+    const SAFE=0.86;                     // パネル横幅に対して使う割合（両端に余白）
+    const limitW=m.width*SAFE;
+    let fs=m.height*0.72;                // 高さ基準の初期値（縦にも収める）
+    slotInner.style.setProperty('--fs', fs+'px');
+    for(let i=0;i<6;i++){                // 実測 → はみ出していれば縮小（数回で収束）
+      const rowW=contentExtent();
+      if(rowW<=limitW) break;
+      fs=fs*(limitW/rowW)*0.997;
+      slotInner.style.setProperty('--fs', fs+'px');
+    }
+  }
+
+  function tick(ts){
+    if(lastTs==null) lastTs=ts;
+    let dt=ts-lastTs; lastTs=ts;
+    if(dt>60) dt=60;                    // タブ復帰などの飛びを抑制
+    let active=false;
+    cells.forEach(c=>{
+      if(!c) return;
+      if(c.phase==='spin'){
+        active=true;
+        c.offset+=c.speed*dt;
+        if(c.offset>=10*c.H) c.offset-=10*c.H;
+        c.reel.style.transform=`translateY(${-c.offset}px)`;
+      }else if(c.phase==='lock'){
+        active=true;
+        const t=Math.min(1,(ts-c.lockStart)/c.lockDur);
+        const e=1-Math.pow(1-t,3);      // easeOutCubic
+        const val=c.lockFrom+(c.lockTo-c.lockFrom)*e;
+        c.reel.style.transform=`translateY(${-val}px)`;
+        if(t>=1){ c.phase='done'; c.reel.style.transform=`translateY(${-(c.target*c.H)}px)`; }
+      }
+    });
+    spinRAF = active ? requestAnimationFrame(tick) : null;
+  }
+
+  function lockCell(c){
+    c.phase='lock';
+    c.lockStart=performance.now();
+    c.lockFrom=c.offset;
+    c.lockTo=(c.target + (COPIES-1)*10)*c.H;   // 数周回してから target で停止
+  }
+
+  let revealTimers=[];
+  function clearReveal(){ revealTimers.forEach(clearTimeout); revealTimers=[]; if(spinRAF){cancelAnimationFrame(spinRAF);spinRAF=null;} lastTs=null; }
+
+  function revealTo(target){
+    clearReveal(); stopAllAudio();
+    isRevealing=true;
+    const total=roundNice(target);
+    const top=topIndex(total);
+    buildReels(total,top);
+    slotMount.classList.remove('climax');
+
+    // ドラムロール開始 → 全リール回転スタート
+    playFromStart(seDrum);
+    spinRAF=requestAnimationFrame(tick);
+
+    // 一の位から順にロック。終盤ほど「ため」を作る。
+    const INTRO=900;
+    let t=INTRO;
+    for(let s=0;s<=top;s++){
+      const i=s;
+      const isLast=(s===top);
+      revealTimers.push(setTimeout(()=>{
+        lockCell(cells[i]);
+        cells[i].cell.classList.add('on','lockpop');
+        setTimeout(()=>cells[i].cell.classList.remove('lockpop'),200);
+        playFromStart(VOICE[PLACES[i].v]);
+        readingEl.textContent=PLACES[i].read;
+        readingEl.classList.remove('show'); void readingEl.offsetWidth; readingEl.classList.add('show');
+        if(isLast){
+          revealTimers.push(setTimeout(finale.bind(null,total), cells[i].lockDur+140));
+        }
+      }, t));
+      const gap = 780 + 320*(top?s/top:0);   // 720→1100 くらいに逓増
+      t += gap;
+    }
+  }
+
+  function finale(total){
+    // 念のため全リールを最終桁にスナップ（フレーム落ち対策）
+    cells.forEach(c=>{ if(c){ c.phase='done'; c.reel.style.transform=`translateY(${-(c.target*c.H)}px)`; c.cell.classList.add('on'); } });
+    stopAudio(seDrum);
+    playFromStart(seCheer);
+    readingEl.classList.remove('show'); readingEl.textContent='';
+    slotMount.classList.add('climax');
+    setTimeout(()=>slotMount.classList.remove('climax'),760);
+    isRevealing=false;
+  }
+
+  // 準備画面のライブプレビュー（演出・音なし）
+  function render(){
+    const r=compute();
+    renderBreakdown(r);
+    renderAIComments(r);
+    previewEl.innerHTML=fmtYen(r.total)+'<span class="yen">円</span>';
+  }
+
+  // ===== 審査員 =====
+  // ※ name はファイル名からの推定です。実際の氏名に合わせて自由に編集してください。
+  const JUDGES=[
+    {file:'hayashi.png',  name:'林',   role:'実用性',   axis:'use'},
+    {file:'iwasawa.png',  name:'岩澤', role:'意外性',   axis:'novel'},
+    {file:'suwa.png',     name:'諏訪', role:'手の内',   axis:'open'},
+    {file:'tanahashi.png',name:'棚橋', role:'汎用性',   axis:'trans'},
+    {file:'terai.png',    name:'寺井', role:'ひと工夫', axis:'craft'},
+  ];
+  // 担当軸のスコア帯（低/中/高）で講評を出し分け。文言は自由に編集OK。
+  const JUDGE_LINES={
+    use:  ['うーん、明日すぐ使う場面は浮かばないねぇ。でも芽はある。','これは現場で回せる。月曜からマネできる実用性だ。','即戦力！これは全社で明日から使いたい一品ですよ。'],
+    novel:['発想は既視感あり。まあ王道の使い方だね。','お、その手があったか。ひとひねり効いてる。','これは思いつかなかった…！完全に一本取られました。'],
+    open: ['結果は立派。ただ手の内が見えないのが惜しい。','手順もそこそこ開示されてる。追試できる範囲だ。','プロンプトから躓きまで全部公開。これは資産になる。'],
+    trans:['この座組み特有かな。横展開には工夫が要る。','他チームでも応用が効きそうだね。','部門を越えて効く汎用性。全社の“型”になり得る。'],
+    craft:['素直に使った印象。伸びしろはここにある。','ちゃんと粘った跡がある。良い工夫だ。','沼るほど作り込んでる。この執念、天晴れ！'],
+  };
+  function judgeComment(j){
+    const s=state.scores[j.axis];
+    const band = s<=3?0 : (s<=6?1:2);
+    return JUDGE_LINES[j.axis][band];
+  }
+
+  const judgesEl=document.getElementById('judges');
+  const bubbleEl=document.getElementById('bubble');
+  const bubbleName=document.getElementById('bubbleName');
+  const bubbleText=document.getElementById('bubbleText');
+  let activeJudge=null;
+
+  JUDGES.forEach(j=>{
+    const b=document.createElement('button');
+    b.className='judge'; b.type='button';
+    b.innerHTML=`<span class="frame"><img src="${encodeURI('審査員/'+j.file)}" alt="${j.name}"></span>`
+               +`<span class="jname">${j.name}<span class="jrole"> ・ ${j.role}</span></span>`;
+    b.addEventListener('click',(e)=>{ e.stopPropagation(); showJudge(j,b); });
+    judgesEl.appendChild(b);
+  });
+
+  function showJudge(j,btn){
+    if(activeJudge===btn){ hideBubble(); return; }
+    document.querySelectorAll('.judge.active').forEach(x=>x.classList.remove('active'));
+    btn.classList.add('active'); activeJudge=btn;
+    bubbleName.textContent=`${j.name}（${j.role}担当）`;
+    bubbleText.textContent=judgeComment(j);
+    bubbleEl.classList.add('show'); bubbleEl.setAttribute('aria-hidden','false');
+  }
+  function hideBubble(){
+    bubbleEl.classList.remove('show'); bubbleEl.setAttribute('aria-hidden','true');
+    document.querySelectorAll('.judge.active').forEach(x=>x.classList.remove('active'));
+    activeJudge=null;
+  }
+  bubbleEl.addEventListener('click',hideBubble);
+
+  // ===== ステージ開閉 =====
+  function openStage(){
+    hideBubble();
+    stageEl.classList.add('open'); stageEl.setAttribute('aria-hidden','false');
+    // フォント確定後に発表（¥や桁の実描画幅を正しく測ってから収める）
+    const go=()=>setTimeout(()=>revealTo(compute().total), 380);
+    if(document.fonts&&document.fonts.ready){ document.fonts.ready.then(go); } else { go(); }
+  }
+  function closeStage(){
+    clearReveal(); stopAllAudio(); isRevealing=false;
+    hideBubble();
+    readingEl.classList.remove('show'); readingEl.textContent='';
+    boardEl.innerHTML=''; cells=[];
+    slotMount.classList.remove('climax');
+    stageEl.classList.remove('open'); stageEl.setAttribute('aria-hidden','true');
+  }
+  presentBtn.addEventListener('click',openStage);
+  document.getElementById('stageClose').addEventListener('click',closeStage);
+  document.addEventListener('keydown',e=>{ if(e.key==='Escape'&&stageEl.classList.contains('open')) closeStage(); });
+  // 画面サイズが変わったら金額を測り直して収め直す
+  window.addEventListener('resize',()=>{
+    if(!stageEl.classList.contains('open')||!cells.length) return;
+    fitMoney();
+    cells.forEach(c=>{ if(!c) return;
+      c.H=c.reel.querySelector('span').getBoundingClientRect().height||c.H;
+      if(c.phase==='done') c.reel.style.transform=`translateY(${-(c.target*c.H)}px)`;
+    });
+  });
+
+  render();
+</script>
+</body>
+</html>
