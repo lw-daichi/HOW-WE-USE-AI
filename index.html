@@ -155,6 +155,18 @@
   .ai-status code{background:rgba(0,0,0,.35);padding:1px 6px;border-radius:5px;font-size:12px}
   .ai-status .ai-sum{color:var(--gold);font-style:normal}
   .ai-status .ai-hint{color:var(--paper-dim);font-size:11.5px}
+  /* Drive選択＋GAS設定 */
+  .drive-row{display:flex;gap:10px;align-items:center;margin-bottom:10px}
+  .drive-row select{flex:1;min-width:0;background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:10px;color:var(--paper);font-family:var(--gothic);font-size:13.5px;padding:11px 12px}
+  .drive-row select:focus-visible{outline:2px solid var(--gold-bright);outline-offset:1px}
+  .mini-btn{flex:none;font-family:var(--gothic);font-size:12.5px;color:var(--paper);background:rgba(243,236,220,.06);border:1px solid var(--line);border-radius:8px;padding:9px 14px;cursor:pointer;white-space:nowrap}
+  .mini-btn:hover{background:rgba(243,236,220,.12)}
+  .gas-settings{margin-top:12px;font-size:12.5px;color:var(--paper-dim)}
+  .gas-settings summary{cursor:pointer;color:var(--gold)}
+  .gas-settings label{display:block;margin:10px 0 0;color:var(--paper)}
+  .gas-settings input{display:block;width:100%;box-sizing:border-box;margin-top:4px;background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:8px;color:var(--paper);font-family:var(--gothic);font-size:13px;padding:8px 10px}
+  .gas-settings input:focus-visible{outline:2px solid var(--gold-bright);outline-offset:1px}
+  .gas-settings .mini-btn{margin-top:12px}
   .otakara-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px dashed rgba(214,178,90,.2)}
   .otakara-row label{font-size:13px;color:var(--paper);font-weight:700}
   .otakara-row input{width:90px;background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:8px;color:var(--paper);font-family:var(--gothic);font-size:14px;padding:7px 10px}
@@ -405,15 +417,23 @@
       <div class="chips" id="chips"></div>
 
       <div class="ai-input">
-        <p class="note" style="margin:16px 0 6px">発表資料(PDF)をアップロードすると、AIが自動で <b>5軸＋AI采配</b> を審査します。</p>
-        <label class="pdf-drop" id="pdfDrop">
-          <input type="file" id="pdfFile" accept="application/pdf" hidden>
-          <span class="pdf-icon">📄</span>
-          <span id="pdfLabel">クリックしてPDFを選択（ドラッグ＆ドロップも可）→ 自動で審査開始</span>
-        </label>
-        <textarea id="knowledgeText" rows="3" placeholder="（任意）補足メモ：口頭説明・PDFに書いていない工夫など"></textarea>
-        <button type="button" id="aiJudgeBtn" class="ai-judge-btn">AIで再審査</button>
+        <p class="note" style="margin:16px 0 6px">発表資料(PDF)を Google Drive のフォルダに入れておき、ここから選ぶと AI が <b>5軸＋AI采配</b> を審査します。</p>
+        <div class="drive-row">
+          <select id="driveSelect"><option value="">― PDFを選択（「一覧更新」を押す）―</option></select>
+          <button type="button" id="driveRefresh" class="mini-btn">一覧更新</button>
+        </div>
+        <textarea id="knowledgeText" rows="2" placeholder="（任意）補足メモ：口頭説明・PDFに書いていない工夫など"></textarea>
+        <button type="button" id="aiJudgeBtn" class="ai-judge-btn">選択中のPDFで審査</button>
         <div class="ai-status" id="aiStatus"></div>
+
+        <details class="gas-settings">
+          <summary>接続設定（初回のみ・このブラウザに保存）</summary>
+          <label>GASウェブアプリURL<input id="gasUrl" type="url" placeholder="https://script.google.com/macros/s/……/exec"></label>
+          <label>合言葉token（GASで設定した場合）<input id="gasToken" type="text" placeholder="（任意）"></label>
+          <label>DriveフォルダID（空ならGAS既定）<input id="gasFolder" type="text" placeholder="（任意）"></label>
+          <button type="button" id="gasSave" class="mini-btn">設定を保存</button>
+          <span id="gasSaved" class="otakara-note"></span>
+        </details>
 
         <div class="otakara-row">
           <label for="otakaraCount">おたから！ボタン数</label>
@@ -623,40 +643,62 @@
     });
   }
 
-  // ---- AI審査（5軸＋AI采配を Claude が判定。server.mjs 経由）----
+  // ---- AI審査（Drive上のPDFを GAS 経由で Claude に審査させる）----
   const aiJudgeBtn=document.getElementById('aiJudgeBtn');
   const knowledgeText=document.getElementById('knowledgeText');
   const aiStatus=document.getElementById('aiStatus');
-  const pdfFile=document.getElementById('pdfFile');
-  const pdfDrop=document.getElementById('pdfDrop');
-  const pdfLabel=document.getElementById('pdfLabel');
-  let selectedPdf=null;   // { name, base64 }
+  const driveSelect=document.getElementById('driveSelect');
+  const driveRefresh=document.getElementById('driveRefresh');
+  const gasUrl=document.getElementById('gasUrl');
+  const gasToken=document.getElementById('gasToken');
+  const gasFolder=document.getElementById('gasFolder');
+  const gasSave=document.getElementById('gasSave');
+  const gasSaved=document.getElementById('gasSaved');
   let judging=false;
 
-  function setPdf(file){
-    if(!file) return;
-    if(file.type!=='application/pdf' && !/\.pdf$/i.test(file.name)){
-      aiStatus.className='ai-status warn'; aiStatus.textContent='PDFファイルを選んでください。'; return;
-    }
-    if(file.size > 25*1024*1024){
-      aiStatus.className='ai-status warn'; aiStatus.textContent='PDFが大きすぎます（25MBまで）。'; return;
-    }
-    const reader=new FileReader();
-    reader.onload=()=>{
-      selectedPdf={ name:file.name, base64:String(reader.result).split(',')[1] };
-      pdfLabel.textContent=file.name+'（'+Math.round(file.size/1024)+' KB）';
-      pdfDrop.classList.add('set');
-      runJudge();          // ★ アップロードしたら自動で審査開始
-    };
-    reader.onerror=()=>{ aiStatus.className='ai-status warn'; aiStatus.textContent='PDFの読み込みに失敗しました。'; };
-    reader.readAsDataURL(file);
+  // 接続設定（GAS URL / token / folder）をこのブラウザに保存
+  const LS='kantei.gas';
+  function loadCfg(){ try{ return JSON.parse(localStorage.getItem(LS)||'{}'); }catch(_){ return {}; } }
+  function saveCfg(c){ try{ localStorage.setItem(LS, JSON.stringify(c)); }catch(_){} }
+  (function initCfg(){ const c=loadCfg(); if(gasUrl)gasUrl.value=c.url||''; if(gasToken)gasToken.value=c.token||''; if(gasFolder)gasFolder.value=c.folder||''; })();
+  if(gasSave){
+    gasSave.addEventListener('click',()=>{
+      saveCfg({ url:(gasUrl.value||'').trim(), token:(gasToken.value||'').trim(), folder:(gasFolder.value||'').trim() });
+      gasSaved.textContent='保存しました'; setTimeout(()=>gasSaved.textContent='',2000);
+    });
   }
-  if(pdfFile){
-    pdfFile.addEventListener('change', e=>setPdf(e.target.files[0]));
-    ['dragenter','dragover'].forEach(ev=>pdfDrop.addEventListener(ev, e=>{ e.preventDefault(); pdfDrop.classList.add('drag'); }));
-    ['dragleave','drop'].forEach(ev=>pdfDrop.addEventListener(ev, e=>{ e.preventDefault(); pdfDrop.classList.remove('drag'); }));
-    pdfDrop.addEventListener('drop', e=>{ if(e.dataTransfer.files&&e.dataTransfer.files[0]) setPdf(e.dataTransfer.files[0]); });
+
+  // JSONP（GASのCORSを回避するため <script> で取得）
+  function jsonp(base, params, timeoutMs){
+    return new Promise((resolve,reject)=>{
+      if(!base){ reject(new Error('GASウェブアプリURLが未設定です（「接続設定」を開いて保存）')); return; }
+      const cb='__kcb'+Math.random().toString(36).slice(2);
+      const q=new URLSearchParams(Object.assign({},params,{callback:cb})).toString();
+      const s=document.createElement('script');
+      let done=false;
+      const cleanup=()=>{ try{delete window[cb];}catch(_){window[cb]=undefined;} s.remove(); };
+      const timer=setTimeout(()=>{ if(!done){done=true;cleanup();reject(new Error('タイムアウト（GAS応答が遅い/URL誤り）'));} }, timeoutMs||90000);
+      window[cb]=(data)=>{ if(done)return; done=true; clearTimeout(timer); cleanup(); resolve(data); };
+      s.onerror=()=>{ if(done)return; done=true; clearTimeout(timer); cleanup(); reject(new Error('GASに接続できません（URL/デプロイ設定を確認）')); };
+      s.src=base+(base.indexOf('?')<0?'?':'&')+q;
+      document.body.appendChild(s);
+    });
   }
+
+  // Driveフォルダ内のPDF一覧を取得してプルダウンへ
+  async function refreshDriveList(){
+    const c=loadCfg();
+    aiStatus.className='ai-status'; aiStatus.textContent='PDF一覧を取得中…';
+    try{
+      const r=await jsonp(c.url, {action:'list', folder:c.folder||'', token:c.token||''}, 30000);
+      if(!r.ok) throw new Error(r.error||'一覧取得に失敗');
+      const files=r.files||[];
+      driveSelect.innerHTML='<option value="">― PDFを選択 ―</option>'
+        + files.map(f=>`<option value="${f.id}">${(f.name||'').replace(/</g,'&lt;')}</option>`).join('');
+      aiStatus.className='ai-status ok'; aiStatus.textContent=files.length+' 件のPDFを取得しました。選ぶと審査します。';
+    }catch(e){ aiStatus.className='ai-status warn'; aiStatus.textContent='一覧取得エラー: '+((e&&e.message)||e); }
+  }
+  if(driveRefresh) driveRefresh.addEventListener('click', refreshDriveList);
 
   // AI審査の結果（5軸スコア＋采配）をUIへ反映
   function applyJudge(data){
@@ -671,21 +713,15 @@
 
   async function runJudge(){
     if(judging) return;
-    const description=(knowledgeText.value||'').trim();
-    if(!selectedPdf && !description){ aiStatus.className='ai-status warn'; aiStatus.textContent='PDFを添付するか、補足メモを入力してください。'; return; }
+    const fileId=driveSelect && driveSelect.value;
+    if(!fileId){ aiStatus.className='ai-status warn'; aiStatus.textContent='先にPDFを選んでください（「一覧更新」→プルダウンで選択）。'; return; }
+    const c=loadCfg();
     judging=true; if(aiJudgeBtn) aiJudgeBtn.disabled=true;
-    aiStatus.className='ai-status'; aiStatus.textContent=selectedPdf?'AIがPDFを読んで審査中…（5軸＋采配）':'AIが審査中…';
+    aiStatus.className='ai-status'; aiStatus.textContent='AIがPDFを読んで審査中…（5軸＋采配）';
     try{
-      const res=await fetch('/api/judge',{
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({description, pdf:selectedPdf})
-      });
-      if(!res.ok){
-        let msg='HTTP '+res.status;
-        try{ const j=await res.json(); if(j&&j.error) msg=j.error; }catch(_){}
-        throw new Error(msg);
-      }
-      const data=await res.json();
+      const r=await jsonp(c.url, {action:'judge', fileId, memo:(knowledgeText.value||'').trim(), token:c.token||''}, 120000);
+      if(!r.ok) throw new Error(r.error||'審査に失敗');
+      const data=r.result||{};
       applyJudge(data);
       const applied=(data.moves||[]).filter(m=>m.apply);
       const labelOf=k=>(AI_MOVES.find(x=>x.key===k)||{}).label||k;
@@ -699,15 +735,11 @@
         + '<br><span class="ai-hint">※スライダー・チップは手動で微調整できます。</span>';
     }catch(e){
       aiStatus.className='ai-status warn';
-      if(e instanceof TypeError){ // fetch自体が失敗＝サーバー未起動 or file://
-        aiStatus.innerHTML='サーバーに接続できませんでした。<br><code>node server.mjs</code> を起動し、<b>http://localhost:5173</b> で開いてください（file:// で直接開くとAI審査は使えません）。手動操作は引き続き使えます。';
-      }else{
-        aiStatus.innerHTML='エラー: '+((e&&e.message)||e)+'<br>手動操作は引き続き使えます。';
-      }
+      aiStatus.innerHTML='エラー: '+((e&&e.message)||e)+'<br>手動操作は引き続き使えます。';
     }finally{ judging=false; if(aiJudgeBtn) aiJudgeBtn.disabled=false; }
   }
-
-  if(aiJudgeBtn){ aiJudgeBtn.addEventListener('click', runJudge); }
+  if(driveSelect) driveSelect.addEventListener('change', ()=>{ if(driveSelect.value) runJudge(); });
+  if(aiJudgeBtn) aiJudgeBtn.addEventListener('click', runJudge);
 
   // おたから！ボタン数（当面は手入力。将来は会場アプリから state.otakara に流し込む）
   const otakaraCount=document.getElementById('otakaraCount');

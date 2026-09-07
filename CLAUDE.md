@@ -57,11 +57,12 @@
 AI=客観的な観点で理由つき査定(意外性・辛口も担える)。両者の評価がズレると盛り上がる。
 
 ## 現状のファイル
-- `kantei-simulator.html`: 5軸スライダー + AI采配 + 鑑定額表示 + なんでも鑑定団風の発表ステージ(スロット演出)。
+- `index.html`(旧`kantei-simulator.html`): 5軸スライダー + AI采配 + 鑑定額表示 + なんでも鑑定団風の発表ステージ(スロット演出)。
   素のHTML/CSS/JS 1枚。フォントは Google Fonts(Shippori Mincho B1 / Zen Kaku Gothic New)。
-- `server.mjs`: ローカルサーバー。静的配信 + `POST /api/judge`(Claudeが**5軸スコアとAI采配を審査**)。
-  APIキーは `.env`(Git管理外)。既定モデル `claude-opus-5`(`MODEL`で変更可)。
-- AI審査は **PDFをアップロードすると自動で開始**。結果はスライダー/チップに反映され、手動微調整も可。
+- **AI審査(5軸＋AI采配)の主経路は GAS**: `gas/Code.gs` を Google Apps Script にデプロイし、
+  Drive フォルダのPDFを Claude に読ませて審査。ツールは GET+JSONP で呼ぶ(CORS回避)。キーはGASのスクリプトプロパティ。
+  Driveフォルダに発表PDFを集約 → ツールで選ぶと自動審査 → スライダー/チップに反映(手動微調整可)。詳細は `README.md` §C。
+- `server.mjs`: ローカル代替。静的配信 + `POST /api/judge`(同じ審査をローカルNodeで)。`.env` にキー。GAS版があれば不要。
 - `OTAKARA_INTEGRATION.md`: 「おたから！」ボタンアプリ連携の設計メモ(受け皿は実装済み・アプリ本体は未実装)。
 
 ## これからやりたいこと(未確定・要相談)

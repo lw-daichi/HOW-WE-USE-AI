@@ -184,7 +184,7 @@ const server = http.createServer(async (req, res) => {
 
     // 静的ファイル
     let urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
-    if (urlPath === '/') urlPath = '/kantei-simulator.html';
+    if (urlPath === '/') urlPath = '/index.html';
     const filePath = path.normalize(path.join(__dirname, urlPath));
     if (!filePath.startsWith(__dirname)) { // パストラバーサル防止
       res.writeHead(403); res.end('Forbidden'); return;
