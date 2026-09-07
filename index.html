@@ -155,6 +155,11 @@
   .ai-status code{background:rgba(0,0,0,.35);padding:1px 6px;border-radius:5px;font-size:12px}
   .ai-status .ai-sum{color:var(--gold);font-style:normal}
   .ai-status .ai-hint{color:var(--paper-dim);font-size:11.5px}
+  .otakara-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-top:14px;padding-top:12px;border-top:1px dashed rgba(214,178,90,.2)}
+  .otakara-row label{font-size:13px;color:var(--paper);font-weight:700}
+  .otakara-row input{width:90px;background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:8px;color:var(--paper);font-family:var(--gothic);font-size:14px;padding:7px 10px}
+  .otakara-row input:focus-visible{outline:2px solid var(--gold-bright);outline-offset:1px}
+  .otakara-note{font-size:11px;color:var(--paper-dim)}
 
   /* result */
   .result{
@@ -400,15 +405,21 @@
       <div class="chips" id="chips"></div>
 
       <div class="ai-input">
-        <p class="note" style="margin:16px 0 6px">AIに采配を任せる場合は、発表資料(PDF)をアップロードして判定ボタンを押してください。</p>
+        <p class="note" style="margin:16px 0 6px">発表資料(PDF)をアップロードすると、AIが自動で <b>5軸＋AI采配</b> を審査します。</p>
         <label class="pdf-drop" id="pdfDrop">
           <input type="file" id="pdfFile" accept="application/pdf" hidden>
           <span class="pdf-icon">📄</span>
-          <span id="pdfLabel">クリックしてPDFを選択（ドラッグ＆ドロップも可）</span>
+          <span id="pdfLabel">クリックしてPDFを選択（ドラッグ＆ドロップも可）→ 自動で審査開始</span>
         </label>
         <textarea id="knowledgeText" rows="3" placeholder="（任意）補足メモ：口頭説明・PDFに書いていない工夫など"></textarea>
-        <button type="button" id="aiJudgeBtn" class="ai-judge-btn">AIに采配させる</button>
+        <button type="button" id="aiJudgeBtn" class="ai-judge-btn">AIで再審査</button>
         <div class="ai-status" id="aiStatus"></div>
+
+        <div class="otakara-row">
+          <label for="otakaraCount">おたから！ボタン数</label>
+          <input type="number" id="otakaraCount" min="0" step="1" value="0" inputmode="numeric">
+          <span class="otakara-note">会場アプリ連携予定（今は手入力で加点確認用）</span>
+        </div>
       </div>
     </section>
 
@@ -482,6 +493,7 @@
   const state = {
     scores:{use:6,novel:5,open:6,trans:5,craft:6},
     moves:new Set(),
+    otakara:0,                 // 「おたから！」ボタンの総タップ数（会場アプリ連携予定）
   };
 
   // ---- 金額ロジック ----
@@ -489,6 +501,14 @@
   const BASE_RANGE = 1000;     // 全軸満点で 3万×1000 = 3000万
   const SIN72 = Math.sin(72*Math.PI/180);
   const A_MAX = 0.5 * SIN72 * 500; // 5軸すべて10のときの面積
+
+  // ---- おたから！ボタン（会場の熱狂ボーナス）----
+  // 萎え回避①「加算的にのみ動かす」に従い、タップ数は下げには働かず上げにのみ働く。
+  const OTAKARA_TAPS_FOR_MAX = 300;  // このタップ数で上限ボーナスに到達（当日調整）
+  const OTAKARA_MAX_BONUS    = 0.5;  // 上限 +50%（×1.5）まで
+  function otakaraMult(taps){
+    return 1 + Math.min((+taps||0)/OTAKARA_TAPS_FOR_MAX, 1) * OTAKARA_MAX_BONUS;
+  }
 
   function baseAmount(s){
     const v=[s.use,s.novel,s.open,s.trans,s.craft];
@@ -541,12 +561,14 @@
     const base=baseAmount(state.scores);
     const kosei=koseiMult(state.scores);
     const ai=aiMult(state.moves);
-    const total=base*kosei*ai;
-    return {base,kosei,ai,total};
+    const otakara=otakaraMult(state.otakara);   // 会場ボーナス（タップ0なら×1.0）
+    const total=base*kosei*ai*otakara;
+    return {base,kosei,ai,otakara,total};
   }
 
   // ---- 描画 ----
   const axesEl=document.getElementById('axes');
+  const rngEls={};   // key -> { rng, setPct }
   AXES.forEach(ax=>{
     const wrap=document.createElement('div');
     wrap.className='axis';
@@ -568,7 +590,17 @@
       setPct();
       render(false);
     });
+    rngEls[ax.key]={rng,setPct};
   });
+  // スコアをプログラムから設定（AI審査の結果をスライダーへ反映）
+  function setScore(key,val){
+    val=Math.max(0,Math.min(10,Math.round(+val)));
+    if(!rngEls[key] || Number.isNaN(val)) return;
+    state.scores[key]=val;
+    rngEls[key].rng.value=val;
+    document.getElementById('val-'+key).textContent=val;
+    rngEls[key].setPct();
+  }
 
   const chipsEl=document.getElementById('chips');
   const chipEls={};
@@ -591,7 +623,7 @@
     });
   }
 
-  // ---- AIに采配を判定させる（server.mjs 経由でClaude API）----
+  // ---- AI審査（5軸＋AI采配を Claude が判定。server.mjs 経由）----
   const aiJudgeBtn=document.getElementById('aiJudgeBtn');
   const knowledgeText=document.getElementById('knowledgeText');
   const aiStatus=document.getElementById('aiStatus');
@@ -599,6 +631,7 @@
   const pdfDrop=document.getElementById('pdfDrop');
   const pdfLabel=document.getElementById('pdfLabel');
   let selectedPdf=null;   // { name, base64 }
+  let judging=false;
 
   function setPdf(file){
     if(!file) return;
@@ -613,7 +646,7 @@
       selectedPdf={ name:file.name, base64:String(reader.result).split(',')[1] };
       pdfLabel.textContent=file.name+'（'+Math.round(file.size/1024)+' KB）';
       pdfDrop.classList.add('set');
-      aiStatus.className='ai-status'; aiStatus.textContent='';
+      runJudge();          // ★ アップロードしたら自動で審査開始
     };
     reader.onerror=()=>{ aiStatus.className='ai-status warn'; aiStatus.textContent='PDFの読み込みに失敗しました。'; };
     reader.readAsDataURL(file);
@@ -625,42 +658,63 @@
     pdfDrop.addEventListener('drop', e=>{ if(e.dataTransfer.files&&e.dataTransfer.files[0]) setPdf(e.dataTransfer.files[0]); });
   }
 
-  if(aiJudgeBtn){
-    aiJudgeBtn.addEventListener('click', async ()=>{
-      const description=(knowledgeText.value||'').trim();
-      if(!selectedPdf && !description){ aiStatus.className='ai-status warn'; aiStatus.textContent='PDFを添付するか、補足メモを入力してください。'; return; }
-      aiJudgeBtn.disabled=true; aiStatus.className='ai-status'; aiStatus.textContent=selectedPdf?'AIがPDFを読んで采配を判定中…':'AIが采配を判定中…';
-      try{
-        const res=await fetch('/api/saihai',{
-          method:'POST', headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({description, scores:state.scores, pdf:selectedPdf})
-        });
-        if(!res.ok){
-          let msg='HTTP '+res.status;
-          try{ const j=await res.json(); if(j&&j.error) msg=j.error; }catch(_){}
-          throw new Error(msg);
-        }
-        const data=await res.json();
-        state.moves=new Set();
-        (data.moves||[]).forEach(m=>{ if(m.apply && AI_MOVES.some(x=>x.key===m.key)) state.moves.add(m.key); });
-        syncChips();
-        render(false);
-        const applied=(data.moves||[]).filter(m=>m.apply);
-        const labelOf=k=>(AI_MOVES.find(x=>x.key===k)||{}).label||k;
-        aiStatus.className='ai-status ok';
-        aiStatus.innerHTML =
-          (applied.length? applied.map(m=>`✓ <b>${labelOf(m.key)}</b>：${m.reason||''}`).join('<br>')
-                         : '当てはまる采配なし（基礎額と個性のみ）。')
-          + (data.summary?`<br><span class="ai-sum">総評：${data.summary}</span>`:'')
-          + '<br><span class="ai-hint">※チップは手動で微調整できます。</span>';
-      }catch(e){
-        aiStatus.className='ai-status warn';
-        if(e instanceof TypeError){ // fetch自体が失敗＝サーバー未起動 or file://
-          aiStatus.innerHTML='サーバーに接続できませんでした。<br><code>node server.mjs</code> を起動し、<b>http://localhost:5173</b> で開いてください（file:// で直接開くとAI判定は使えません）。手動トグルは引き続き使えます。';
-        }else{
-          aiStatus.innerHTML='エラー: '+((e&&e.message)||e)+'<br>手動トグルは引き続き使えます。';
-        }
-      }finally{ aiJudgeBtn.disabled=false; }
+  // AI審査の結果（5軸スコア＋采配）をUIへ反映
+  function applyJudge(data){
+    if(data.scores){
+      AXES.forEach(ax=>{ if(typeof data.scores[ax.key]==='number') setScore(ax.key, data.scores[ax.key]); });
+    }
+    state.moves=new Set();
+    (data.moves||[]).forEach(m=>{ if(m.apply && AI_MOVES.some(x=>x.key===m.key)) state.moves.add(m.key); });
+    syncChips();
+    render(false);
+  }
+
+  async function runJudge(){
+    if(judging) return;
+    const description=(knowledgeText.value||'').trim();
+    if(!selectedPdf && !description){ aiStatus.className='ai-status warn'; aiStatus.textContent='PDFを添付するか、補足メモを入力してください。'; return; }
+    judging=true; if(aiJudgeBtn) aiJudgeBtn.disabled=true;
+    aiStatus.className='ai-status'; aiStatus.textContent=selectedPdf?'AIがPDFを読んで審査中…（5軸＋采配）':'AIが審査中…';
+    try{
+      const res=await fetch('/api/judge',{
+        method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({description, pdf:selectedPdf})
+      });
+      if(!res.ok){
+        let msg='HTTP '+res.status;
+        try{ const j=await res.json(); if(j&&j.error) msg=j.error; }catch(_){}
+        throw new Error(msg);
+      }
+      const data=await res.json();
+      applyJudge(data);
+      const applied=(data.moves||[]).filter(m=>m.apply);
+      const labelOf=k=>(AI_MOVES.find(x=>x.key===k)||{}).label||k;
+      const axisLine=AXES.map(ax=>`${ax.name.replace(/度$/,'')} ${state.scores[ax.key]}`).join(' / ');
+      aiStatus.className='ai-status ok';
+      aiStatus.innerHTML =
+        `<b>5軸</b>：${axisLine}<br>`
+        + (applied.length? applied.map(m=>`✓ <b>${labelOf(m.key)}</b>：${m.reason||''}`).join('<br>')
+                         : '采配加点なし（基礎額と個性のみ）。')
+        + (data.summary?`<br><span class="ai-sum">総評：${data.summary}</span>`:'')
+        + '<br><span class="ai-hint">※スライダー・チップは手動で微調整できます。</span>';
+    }catch(e){
+      aiStatus.className='ai-status warn';
+      if(e instanceof TypeError){ // fetch自体が失敗＝サーバー未起動 or file://
+        aiStatus.innerHTML='サーバーに接続できませんでした。<br><code>node server.mjs</code> を起動し、<b>http://localhost:5173</b> で開いてください（file:// で直接開くとAI審査は使えません）。手動操作は引き続き使えます。';
+      }else{
+        aiStatus.innerHTML='エラー: '+((e&&e.message)||e)+'<br>手動操作は引き続き使えます。';
+      }
+    }finally{ judging=false; if(aiJudgeBtn) aiJudgeBtn.disabled=false; }
+  }
+
+  if(aiJudgeBtn){ aiJudgeBtn.addEventListener('click', runJudge); }
+
+  // おたから！ボタン数（当面は手入力。将来は会場アプリから state.otakara に流し込む）
+  const otakaraCount=document.getElementById('otakaraCount');
+  if(otakaraCount){
+    otakaraCount.addEventListener('input',()=>{
+      state.otakara=Math.max(0, parseInt(otakaraCount.value,10)||0);
+      render(false);
     });
   }
 
@@ -672,7 +726,8 @@
     breakdownEl.innerHTML=
       `<span class="bd">基礎 <b>${fmtYen(r.base)}円</b></span>`+
       `<span class="bd">個性 <b>${fmtX(r.kosei)}</b></span>`+
-      `<span class="bd">AI采配 <b>${fmtX(r.ai)}</b></span>`;
+      `<span class="bd">AI采配 <b>${fmtX(r.ai)}</b></span>`+
+      (r.otakara>1.0001 ? `<span class="bd">会場 <b>${fmtX(r.otakara)}</b></span>` : '');
   }
   function renderAIComments(r){
     const chosen=AI_MOVES.filter(mv=>state.moves.has(mv.key));
