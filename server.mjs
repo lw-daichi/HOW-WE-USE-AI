@@ -86,10 +86,24 @@ const TOOL = {
 
 const client = new Anthropic(); // ANTHROPIC_API_KEY を自動で読む
 
-async function judgeSaihai(description, scores) {
+async function judgeSaihai({ description, scores, pdf }) {
   const scoreLine = scores
     ? `\n\n参考（別途の5軸採点 0〜10）: 実用性=${scores.use} 意外性=${scores.novel} 手の内=${scores.open} 汎用性=${scores.trans} ひと工夫=${scores.craft}`
     : '';
+  // ユーザーコンテンツ：PDFがあれば document ブロックを先頭に、続けてテキスト指示
+  const content = [];
+  if (pdf && pdf.base64) {
+    content.push({
+      type: 'document',
+      source: { type: 'base64', media_type: 'application/pdf', data: pdf.base64 },
+    });
+  }
+  const textLead = pdf && pdf.base64
+    ? `添付のPDF（発表資料）を読んで、AI采配を判定してください。`
+    : `【発表内容（AI活用ナレッジ）】\n${description || ''}`;
+  const note = description && pdf && pdf.base64 ? `\n\n【補足メモ】\n${description}` : '';
+  content.push({ type: 'text', text: `${textLead}${note}${scoreLine}` });
+
   const resp = await client.messages.create({
     model: MODEL,
     max_tokens: 1500,
@@ -97,9 +111,7 @@ async function judgeSaihai(description, scores) {
     system: SYSTEM_PROMPT,
     tools: [TOOL],
     tool_choice: { type: 'tool', name: 'report_saihai' },
-    messages: [
-      { role: 'user', content: `【発表内容（AI活用ナレッジ）】\n${description}${scoreLine}` },
-    ],
+    messages: [{ role: 'user', content }],
   });
   const block = resp.content.find((b) => b.type === 'tool_use');
   if (!block) throw new Error('tool_use が返りませんでした');
@@ -123,7 +135,7 @@ const MIME = {
 function readBody(req) {
   return new Promise((resolve, reject) => {
     let data = '';
-    req.on('data', (c) => { data += c; if (data.length > 1e6) req.destroy(); });
+    req.on('data', (c) => { data += c; if (data.length > 40e6) req.destroy(); }); // PDF(base64)を許容
     req.on('end', () => resolve(data));
     req.on('error', reject);
   });
@@ -142,12 +154,13 @@ const server = http.createServer(async (req, res) => {
       let payload = {};
       try { payload = JSON.parse(body || '{}'); } catch { /* noop */ }
       const description = (payload.description || '').toString().slice(0, 8000);
-      if (!description.trim()) {
+      const pdf = payload.pdf && payload.pdf.base64 ? payload.pdf : null;
+      if (!description.trim() && !pdf) {
         res.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8' });
-        res.end(JSON.stringify({ error: 'description が空です。' }));
+        res.end(JSON.stringify({ error: 'PDFを添付するか、説明文を入力してください。' }));
         return;
       }
-      const result = await judgeSaihai(description, payload.scores);
+      const result = await judgeSaihai({ description, scores: payload.scores, pdf });
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       res.end(JSON.stringify(result));
       return;

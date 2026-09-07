@@ -14,16 +14,26 @@ AI采配は手動トグルで選びます。
 APIキーを隠すため小さなローカルサーバーを1つ挟みます（キーは公開リポジトリに載りません）。
 
 ```bash
+# 0. まずプロジェクトフォルダに移動（毎回これから始める）
+cd /Users/pastamac/Desktop/AI_Kanteidan
+
 # 1. 依存パッケージをインストール（初回のみ）
 npm install
 
-# 2. APIキーを設定（初回のみ）：.env.example を .env にコピーしてキーを記入
+# 2. APIキーを設定（初回のみ）
 cp .env.example .env
-#   → .env の ANTHROPIC_API_KEY=... に自分のキーを入れる（.env はGit管理外）
+open -e .env        # テキストエディットで開く（.env は隠しファイルなのでこの方法が簡単）
+#   → ANTHROPIC_API_KEY= の右側を自分のキーに書き換えて保存（.env はGit管理外）
 
 # 3. サーバー起動
 npm start
 ```
+
+起動後、ブラウザで **http://localhost:5173** を開きます。
+
+> メモ:
+> - `.env` は先頭がドットの隠しファイルです。Finderで見たいときは `Cmd + Shift + .` で表示切替。
+> - 2回目以降は `cd …` → `npm start` だけでOK（install と .env は初回のみ）。
 
 起動したら **http://localhost:5173** をブラウザで開きます。
 「AI采配」欄に発表内容を入力 →「AIに采配させる」で、Claudeが采配を判定してチップを自動選択します（結果は手動で微調整可）。
